@@ -20,15 +20,17 @@ flowchart TD
     Launch1 --> FargateECS["Fargate"]
     Launch2 --> EC2LT2["EC2-backed node groups"]
     Launch2 --> FargateEKS["Fargate"]
-    ECS --> AppMesh["App Mesh - service mesh"]
-    EKS --> AppMesh
+    ECS --> ServiceConnect["ECS Service Connect"]
+    ECS --> VPCLattice["VPC Lattice"]
+    EKS --> VPCLattice
+    EKS --> K8sMesh["Kubernetes-native mesh"]
 ```
 
 - **ECS**: AWS-proprietary orchestrator, simpler mental model, tightly integrated with IAM/ALB/CloudWatch out of the box.
 - **EKS**: managed control plane for standard Kubernetes — you get the full k8s ecosystem (Helm, operators, CRDs) at the cost of more complexity.
 - **Fargate**: the serverless *launch type* available to both ECS and EKS — no EC2 instances to manage, you just specify vCPU/memory per task/pod.
 - **ECR**: private Docker registry, the source of truth for images both ECS and EKS pull from.
-- **App Mesh**: service mesh for service-to-service traffic management (retries, circuit breaking, mTLS) across ECS/EKS/EC2.
+- **Service Connect / VPC Lattice**: current AWS service-networking choices. Service Connect is ECS-native; VPC Lattice spans VPCs/accounts. App Mesh reaches end of support on September 30, 2026 and is covered only as a migration topic.
 
 ## Services in This Category
 
@@ -38,7 +40,7 @@ flowchart TD
 | [EKS](02-eks.md) | Managed Kubernetes control plane |
 | [Fargate](03-fargate.md) | Serverless compute layer for ECS/EKS tasks and pods |
 | [ECR](04-ecr.md) | Private container image registry |
-| [App Mesh](05-app-mesh.md) | Service mesh for traffic control and observability |
+| [Service Connect / VPC Lattice](05-app-mesh.md) | Current service networking choices plus App Mesh migration |
 
 ## How This Category Wires Into the Rest of the System
 

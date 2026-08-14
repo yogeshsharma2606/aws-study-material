@@ -8,17 +8,17 @@ Security isn't one service — it's how IAM, KMS, Secrets Manager, and network b
 
 ```mermaid
 flowchart TD
-    Dev["Developer / CI Pipeline"] -- deploys via --> IAMRole1[Deploy Role - scoped, no prod DB access]
-    ECSTask["ECS Task - Go service"] -- assumes --> TaskRole[IAM Task Role]
-    TaskRole -- Allow: GetSecretValue on this ARN only --> SecretsManager[Secrets Manager Secret]
-    SecretsManager -- encrypted by --> KMSKey[KMS CMK]
-    TaskRole -- Allow: specific S3 prefix only --> S3[(S3 Bucket)]
-    S3 -- encrypted by --> KMSKey
-    ECSTask -- private subnet --> SecurityGroup[Security Group: only allows ALB + self]
+    Dev["Developer / CI Pipeline"] -->|"deploys via"| IAMRole1[Deploy Role - scoped, no prod DB access]
+    ECSTask["ECS Task - Go service"] -->|assumes| TaskRole[IAM Task Role]
+    TaskRole -->|"Allow: GetSecretValue on this ARN only"| SecretsManager[Secrets Manager Secret]
+    SecretsManager -->|"encrypted by"| KMSKey[KMS CMK]
+    TaskRole -->|"Allow: specific S3 prefix only"| S3[(S3 Bucket)]
+    S3 -->|"encrypted by"| KMSKey
+    ECSTask -->|"private subnet"| SecurityGroup["Security Group: only allows ALB + self"]
     SecurityGroup --> RDS[(RDS - isolated subnet, encrypted by KMSKey)]
-    SecretsManager -- rotation Lambda --> RDS
-    CloudTrail[CloudTrail] -.logs every.-> TaskRole
-    CloudTrail -.logs every.-> KMSKey
+    SecretsManager -->|"rotation Lambda"| RDS
+    CloudTrail[CloudTrail] -. "logs every call" .-> TaskRole
+    CloudTrail -. "logs every call" .-> KMSKey
 ```
 
 ## Why This Combination

@@ -33,6 +33,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"math/rand"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -66,27 +68,37 @@ func getUser(ctx context.Context, userID string) (*User, error) {
 }
 ```
 
-A distributed rate limiter using `INCR` + `EXPIRE`:
+A fixed-window distributed rate limiter using one Lua script so increment and expiry are atomic:
 
 ```go
 func allowRequest(ctx context.Context, key string, limit int64, window time.Duration) (bool, error) {
-	count, err := rdb.Incr(ctx, key).Result()
+	const script = `
+local count = redis.call("INCR", KEYS[1])
+if count == 1 then
+  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+end
+return count
+`
+	result, err := rdb.Eval(ctx, script, []string{key}, window.Milliseconds()).Result()
 	if err != nil {
 		return false, err
 	}
-	if count == 1 {
-		rdb.Expire(ctx, key, window)
+	count, ok := result.(int64)
+	if !ok {
+		return false, fmt.Errorf("unexpected Redis result type %T", result)
 	}
 	return count <= limit, nil
 }
 ```
+
+Two separate `INCR` and `EXPIRE` commands are not safe: a process/network failure between them can leave a counter with no TTL. A transaction or Lua script closes that failure window. Fixed windows still permit bursts at boundaries; use a Lua-scripted token bucket/sliding window when that matters.
 
 ## Implementation Patterns
 
 - **Cache-aside (lazy loading)**: application checks cache first, falls through to the database on miss and populates the cache — the most common pattern, simple and resilient to cache failures (worst case, every request hits the DB).
 - **Write-through cache**: writes go to the cache and database together (or the cache writes through to the DB), keeping the cache always fresh at the cost of write latency/complexity — used when staleness is unacceptable.
 - **Distributed locking**: Redis `SET key value NX PX <ttl>` implements a simple distributed lock for coordinating exclusive access across multiple Go service instances.
-- **Rate limiting / token bucket**: `INCR`+`EXPIRE` or Lua-scripted token bucket for atomic, low-latency request throttling shared across a horizontally scaled fleet.
+- **Rate limiting / token bucket**: use a Lua script (or transaction) so counter mutation and expiry are atomic; choose fixed window, sliding window, or token bucket based on burst semantics.
 - **Session store for stateless app servers**: store session data in Redis instead of in-process memory, so any instance behind a load balancer can serve any request.
 
 ## Pros & Cons

@@ -118,11 +118,11 @@ client.PutApprovalResult(ctx, &codepipeline.PutApprovalResultInput{
 ```mermaid
 flowchart LR
     GitRepo[Source Repo] --> CodePipeline
-    CodePipeline --> CodeBuild[CodeBuild: test + build image]
+    CodePipeline --> CodeBuild["CodeBuild: test + build image"]
     CodeBuild --> ECR[(ECR)]
     CodePipeline --> ManualApproval[Manual Approval Gate]
     CodePipeline --> CodeDeploy
-    CodeDeploy -- blue/green --> ECS[ECS Service]
+    CodeDeploy -->|"blue / green"| ECS[ECS Service]
     CodeDeploy -.rollback on.-> CWAlarm[CloudWatch Alarm]
     CodePipeline --> CFN[CloudFormation - infra changes]
 ```

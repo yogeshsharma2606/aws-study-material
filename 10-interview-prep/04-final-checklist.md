@@ -13,7 +13,7 @@ A one-page pass for the day before (or morning of) your interview. If you can co
 - [ ] [Networking & API](../05-networking-api/README.md): what makes a subnet "public"; Security Group vs NACL; ALB vs NLB; HTTP API vs REST API.
 - [ ] [Messaging & Event-Driven](../06-messaging-event-driven/README.md): SQS vs SNS vs EventBridge vs Kinesis, all four, crisply distinguished; why at-least-once delivery demands idempotent consumers.
 - [ ] [Security & Identity](../07-security-identity/README.md): IAM role vs user; envelope encryption in your own words; Cognito User Pool vs Identity Pool.
-- [ ] [Observability & DevOps/IaC](../08-observability-devops-iac/README.md): what X-Ray shows that CloudWatch metrics alone can't; CloudTrail vs CloudWatch; what triggers CodeDeploy's automatic rollback.
+- [ ] [Observability & DevOps/IaC](../08-observability-devops-iac/README.md): OpenTelemetry instrumentation vs X-Ray/CloudWatch backends; what traces show that aggregate metrics cannot; CloudTrail vs CloudWatch; what triggers deployment rollback.
 
 ## Cross-Cutting Themes to Have Ready
 
@@ -38,6 +38,14 @@ A one-page pass for the day before (or morning of) your interview. If you can co
 - [ ] "Is the team's Go usage mostly greenfield services, or maintaining/migrating existing systems?"
 - [ ] "What's the team's approach to infrastructure-as-code — CDK, Terraform, or something else?"
 - [ ] "How does the team currently handle [a relevant topic that came up in the interview, e.g. multi-region, observability, cost management]?"
+
+## Troubleshooting and Behavioral Readiness
+
+- [ ] Complete at least three [troubleshooting drills](05-troubleshooting-drills.md) aloud using impact → stabilize → evidence → recover → prevent; score 15+/20.
+- [ ] Prepare 6–8 real stories using the [behavioral/leadership story bank](06-behavioral-leadership.md), including an incident, disagreement, migration, failure, and cross-team initiative.
+- [ ] Every story has concrete scale, your personal decision/actions, a measured result, and a specific reflection—not only “we delivered.”
+- [ ] Practice two adversarial follow-ups per technical answer: “what evidence would disprove that?” and “what changes at 10x scale or during a dependency failure?”
+- [ ] For current-service questions, state that App Mesh is end-of-support in September 2026 and that new tracing instrumentation should use OpenTelemetry rather than the retiring X-Ray SDKs.
 
 ## Day-Of Reminders
 

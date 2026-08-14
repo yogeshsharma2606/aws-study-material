@@ -107,7 +107,7 @@ _, err = db.ExecContext(ctx, `
 
 ```mermaid
 flowchart LR
-    RDS[(RDS/Aurora)] -- DMS/CDC --> Redshift[(Redshift)]
+    RDS[(RDS/Aurora)] -->|"DMS / CDC"| Redshift[(Redshift)]
     S3[(S3 data lake)] -- COPY --> Redshift
     S3 -- Spectrum external table --> Redshift
     Kinesis --> Firehose --> S3

@@ -69,7 +69,21 @@ flowchart LR
 
 **Requirements**: Process an order through inventory reservation, payment, and shipping, with correct compensation if any step fails, and full auditability of what happened.
 
-**Proposed architecture**: See the full [saga/orchestration pattern](../09-architecture-patterns/05-saga-orchestration.md) for a complete walkthrough — API Gateway -> Step Functions state machine -> Lambda tasks for each step, with Catch clauses routing to compensating actions on failure.
+**Proposed architecture**:
+
+```mermaid
+flowchart LR
+    API[API Gateway] --> SF[Step Functions]
+    SF --> Reserve[Reserve inventory]
+    Reserve --> Charge[Charge payment]
+    Charge --> Ship[Create shipment]
+    Charge -->|declined| Release[Release inventory]
+    Ship -->|failed| Refund[Refund payment]
+    Refund --> Release
+    SF --> Audit[(Execution history)]
+```
+
+See the full [saga/orchestration pattern](../09-architecture-patterns/05-saga-orchestration.md) for retries, technical errors, business-decline Choice states, and compensation details.
 
 - **Talking points**: orchestration (Step Functions, centralized visibility) vs choreography (EventBridge, independent services) — be ready to argue both sides and state which you'd pick and why for *this specific* business-critical, compliance-sensitive process (orchestration, for the audit trail and explicit compensation logic); how you'd test the compensation paths (this is often skipped — emphasize you'd explicitly test failure injection at each step, not just the happy path); how you'd handle a step that's genuinely non-reversible (e.g. an email already sent) — some actions can't be perfectly compensated, only mitigated (send a follow-up "disregard previous email" notice).
 
@@ -78,6 +92,18 @@ flowchart LR
 **Requirements**: A B2B SaaS platform where each customer's (tenant's) data must be strictly isolated from every other tenant's, at both the application and infrastructure level.
 
 **Proposed architecture options** (present as a spectrum, not one answer):
+
+```mermaid
+flowchart TD
+    Request[Authenticated request] --> TenantContext[Tenant context]
+    TenantContext --> Choice{Isolation requirement}
+    Choice -->|"highest isolation / highest cost"| Silo["Silo: account + data store + key per tenant"]
+    Choice -->|"balanced isolation / operations"| Bridge["Bridge: shared compute + isolated data"]
+    Choice -->|"highest density / strongest app controls"| Pool["Pool: shared compute + tenant-keyed rows/items"]
+    Silo --> Audit[Central audit and policy controls]
+    Bridge --> Audit
+    Pool --> Audit
+```
 
 - **Silo model**: separate AWS account (or at minimum separate database/KMS key) per tenant — strongest isolation, highest operational overhead, justified for large enterprise customers with strict compliance requirements.
 - **Pool model with logical isolation**: shared infrastructure, tenant ID as a partition key/row-level filter in every query (DynamoDB partition key prefix, or RDS row-level security), separate KMS keys per tenant for cryptographic isolation of at-rest data — see [KMS](../07-security-identity/02-kms.md) per-tenant key pattern for instant revocation.

@@ -107,4 +107,4 @@ A: By default App Runner's outbound traffic goes over the public internet, not y
 A: Set a minimum instance count greater than zero in the auto-scaling configuration so at least N instances stay warm, and tune the max-concurrency-per-instance target so scale-out triggers before request queuing causes latency spikes.
 
 **Q: What are the limits of App Runner that would push you back toward ECS/Fargate?**
-A: Needing multiple containers per task (sidecars), custom load balancer behavior (path-based routing, WebSockets nuances), service discovery/mesh (App Mesh, Cloud Map), fine-grained placement (specific AZs, capacity providers), or deep integration with an existing ECS-based platform — App Runner intentionally hides all of that complexity, which becomes a ceiling once you need it.
+A: Needing multiple containers per task (sidecars), custom load balancer behavior (path-based routing, WebSockets nuances), ECS Service Connect/VPC Lattice integration, fine-grained placement (specific AZs, capacity providers), or deep integration with an existing ECS platform — App Runner intentionally hides much of that complexity, which becomes a ceiling once you need it.

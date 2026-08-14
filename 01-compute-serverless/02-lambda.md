@@ -20,7 +20,7 @@ Lambda runs your code in response to events without you provisioning or managing
 - **Provisioned Concurrency**: pre-warms N execution environments to eliminate cold starts for latency-sensitive paths, at a fixed hourly cost.
 - **Handler signature & the `aws-lambda-go` runtime API**.
 - **Event sources**: sync (API Gateway, ALB, Function URLs) return a response directly; async (S3, SNS) retry on failure and can route to a DLQ; poll-based (SQS, DynamoDB Streams, Kinesis) use event source mappings with batching.
-- **Timeouts & payload limits**: max 15 minutes execution, 6MB sync / 256KB async payload — a common reason to move heavy work to Step Functions or Fargate.
+- **Timeouts, payloads & ephemeral storage**: max 15 minutes execution; synchronous/asynchronous payload limits vary by invocation path; `/tmp` is configurable from 512 MB to 10,240 MB. Put large payloads in S3 and pass references rather than designing around invocation payload ceilings.
 - **Layers**: shared code/dependencies packaged separately from the function deployment.
 
 ## Go Integration (AWS SDK for Go v2)
@@ -38,13 +38,17 @@ import (
 	"github.com/aws/aws-lambda-go/lambda"
 )
 
-func handler(ctx context.Context, sqsEvent events.SQSEvent) error {
+func handler(ctx context.Context, sqsEvent events.SQSEvent) (events.SQSBatchResponse, error) {
+	failures := make([]events.SQSBatchItemFailure, 0)
 	for _, record := range sqsEvent.Records {
 		fmt.Printf("processing message %s: %s\n", record.MessageId, record.Body)
-		// business logic here; return an error to let unprocessed
-		// messages become visible again (or route to a DLQ)
+		if err := processMessage(ctx, record.Body); err != nil {
+			failures = append(failures, events.SQSBatchItemFailure{
+				ItemIdentifier: record.MessageId,
+			})
+		}
 	}
-	return nil
+	return events.SQSBatchResponse{BatchItemFailures: failures}, nil
 }
 
 func main() {
@@ -52,13 +56,18 @@ func main() {
 }
 ```
 
+Enable `ReportBatchItemFailures` on the event source mapping. Otherwise one failed record can cause the entire batch—including successful records—to be delivered again. Idempotency remains mandatory because the function can still fail after a side effect.
+
 Calling another AWS service from within the handler (e.g. writing to DynamoDB) — initialize SDK clients **outside** `handler`/`main`'s hot path (at package/global scope) so they're reused across warm invocations:
 
 ```go
 var ddbClient *dynamodb.Client
 
 func init() {
-	cfg, _ := config.LoadDefaultConfig(context.TODO())
+	cfg, err := config.LoadDefaultConfig(context.Background())
+	if err != nil {
+		panic(fmt.Errorf("load AWS config: %w", err))
+	}
 	ddbClient = dynamodb.NewFromConfig(cfg)
 }
 ```
@@ -80,9 +89,9 @@ func init() {
 - Go's fast cold start and small binary size make it one of the best-fit languages for Lambda.
 
 **Cons**
-- 15-minute max execution, limited ephemeral storage/payload size — not for long-running or huge-payload work.
+- 15-minute max execution and bounded invocation payloads — not for long-running work or passing large objects directly (use S3 references). Ephemeral `/tmp` can be configured up to 10 GB but remains temporary.
 - Cold starts (though small for Go) and concurrency throttling can cause tail-latency spikes.
-- Harder to load-test/debug locally exactly like production; distributed tracing becomes essential (X-Ray).
+- Harder to load-test/debug locally exactly like production; distributed tracing via OpenTelemetry with X-Ray/CloudWatch or another backend becomes essential.
 - Unbounded concurrency can overwhelm downstream relational databases — needs RDS Proxy or SQS buffering.
 - At sustained high volume, cost can exceed an equivalently-sized always-on EC2/Fargate fleet.
 
@@ -97,7 +106,7 @@ flowchart LR
     L --> DDB[(DynamoDB)]
     L --> RDSProxy[RDS Proxy] --> RDS[(RDS)]
     L -.on failure.-> DLQ[SQS DLQ]
-    L --> XRay[X-Ray tracing]
+    L --> OTel["OpenTelemetry tracing"]
 ```
 
 - Sync front doors: API Gateway, ALB, or a Lambda Function URL.
@@ -114,10 +123,10 @@ A: Go already has minimal cold start relative to other runtimes since it's a sta
 A: Each concurrent Lambda execution environment can open its own DB connection, and Lambda can scale to hundreds/thousands of concurrent executions — far more than a typical RDS instance's max_connections. Fix with RDS Proxy (connection pooling/multiplexing managed by AWS) or by capping Lambda's reserved concurrency, or moving to DynamoDB/other connection-less-friendly stores.
 
 **Q: SQS-triggered Lambda — how do you prevent a single bad message from blocking the whole queue?**
-A: Configure a **maxReceiveCount** redrive policy to a DLQ so a message that repeatedly fails processing (e.g. throws in the handler) is moved off the main queue after N attempts, instead of blocking/retrying forever and starving other messages.
+A: Configure a `maxReceiveCount` redrive policy to a DLQ and enable `ReportBatchItemFailures` so the handler returns only failed record IDs rather than retrying every record in the batch. Keep each record idempotent. For FIFO, preserve message-group ordering by stopping after the first failed record in that group and returning subsequent unprocessed records too.
 
 **Q: What's the difference between Lambda and Fargate, and how would you decide?**
 A: Lambda is FaaS — you write handler code, AWS fully manages the runtime, scales per-invocation, hard 15-min limit. Fargate is serverless *containers* — you provide a full container image, it runs continuously or per-task, no execution time limit, more control over runtime/networking, but slower to scale from zero and billed as long as the task runs. Choose Lambda for short, event-driven, spiky work; Fargate for long-running services, larger payloads/dependencies, or workloads needing more than 15 minutes/10GB memory.
 
 **Q: How would you test and observe a Lambda-heavy system in production?**
-A: Structured logging to CloudWatch Logs, distributed tracing via X-Ray (especially across the async fan-out chains that are hard to follow otherwise), CloudWatch metrics/alarms on error rate, duration, throttles, and concurrent executions, and DLQs everywhere async invocation can fail silently.
+A: Use structured logs with request/business correlation IDs, OpenTelemetry traces exported to X-Ray/CloudWatch or another backend, and alarms on errors, duration, throttles, concurrency, iterator age/queue age, and DLQ depth. Exercise retries, partial batch failures, poison messages, downstream throttling, and reserved-concurrency limits in pre-production rather than testing only the happy path.

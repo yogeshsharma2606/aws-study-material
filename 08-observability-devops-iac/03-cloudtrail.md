@@ -99,7 +99,7 @@ flowchart LR
     AnyAWSAPI[Any AWS API call] --> CloudTrail
     CloudTrail --> S3[(S3 - trail storage)]
     CloudTrail --> EventBridge
-    EventBridge -- sensitive event rule --> Lambda[Lambda: alert security]
+    EventBridge -->|"sensitive event rule"| Lambda["Lambda: alert security"]
     S3 --> Athena[Athena queries]
     CloudTrail --> CloudTrailLake[CloudTrail Lake - SQL queries]
 ```

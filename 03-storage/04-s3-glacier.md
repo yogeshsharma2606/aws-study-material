@@ -103,8 +103,8 @@ _, err := client.PutBucketLifecycleConfiguration(ctx, &s3.PutBucketLifecycleConf
 flowchart LR
     S3Standard[(S3 Standard)] -- lifecycle rule after N days --> Glacier[(S3 Glacier tier)]
     Glacier -- RestoreObject --> RestoredCopy[(Temporary restored copy in S3)]
-    RestoredCopy -- ObjectRestore:Completed event --> Lambda
-    Glacier -.WORM.-> ObjectLock[Object Lock / Vault Lock]
+    RestoredCopy -->|"ObjectRestore:Completed event"| Lambda
+    Glacier -. WORM .-> ObjectLock["Object Lock / Vault Lock"]
 ```
 
 - Lifecycle rules on an S3 bucket automatically move objects into Glacier tiers based on age/prefix — no separate "Glacier bucket" needed.

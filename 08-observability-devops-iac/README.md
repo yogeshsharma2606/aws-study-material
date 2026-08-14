@@ -42,7 +42,8 @@ flowchart TD
 ```mermaid
 flowchart LR
     App["Go App"] --> CWLogs[CloudWatch Logs]
-    App --> XRaySDK[X-Ray SDK] --> XRay
+    App --> OTelSDK[OpenTelemetry SDK] --> Collector[ADOT / OTel Collector]
+    Collector --> XRay
     App -.every AWS API call.-> CloudTrail
     CWAlarm[CloudWatch Alarm] --> SNS
     CICD[CI/CD Pipeline] --> CFN[CloudFormation stack] --> App

@@ -45,30 +45,55 @@ import (
 	"errors"
 )
 
+var ErrPaymentDeclined = errors.New("payment declined")
+
 type ChargePaymentInput struct {
 	OrderID string  `json:"orderId"`
 	Total   float64 `json:"total"`
 }
 
-func handler(ctx context.Context, input ChargePaymentInput) (map[string]interface{}, error) {
+type ChargePaymentOutput struct {
+	OrderID  string `json:"orderId"`
+	Approved bool   `json:"approved"`
+}
+
+func handler(ctx context.Context, input ChargePaymentInput) (ChargePaymentOutput, error) {
 	if err := chargeCard(ctx, input.OrderID, input.Total); err != nil {
-		// returning an error lets Step Functions' Catch clause on this
-		// Task state route to the compensating "release inventory" state
-		return nil, errors.New("PaymentDeclined")
+		if errors.Is(err, ErrPaymentDeclined) {
+			// A business decline is expected control flow, not an infrastructure
+			// failure. Return structured data for a Choice state.
+			return ChargePaymentOutput{OrderID: input.OrderID, Approved: false}, nil
+		}
+		return ChargePaymentOutput{}, err // technical failure: Retry/Catch handles it
 	}
-	return map[string]interface{}{"orderId": input.OrderID, "status": "charged"}, nil
+	return ChargePaymentOutput{OrderID: input.OrderID, Approved: true}, nil
 }
 ```
 
-The corresponding state machine definition snippet (Amazon States Language, not Go, but essential to understand for this pattern):
+The corresponding state machine separates business outcomes from technical failures. Do not assume `errors.New("PaymentDeclined")` automatically becomes a custom Step Functions error name:
 
 ```json
 "ChargePayment": {
   "Type": "Task",
   "Resource": "arn:aws:lambda:us-east-1:123456789012:function:ChargePayment",
-  "Retry": [{ "ErrorEquals": ["States.TaskFailed"], "MaxAttempts": 2, "BackoffRate": 2.0 }],
-  "Catch": [{ "ErrorEquals": ["PaymentDeclined"], "Next": "ReleaseInventory" }],
-  "Next": "ShipOrder"
+  "ResultPath": "$.payment",
+  "Retry": [{
+    "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException"],
+    "IntervalSeconds": 1,
+    "MaxAttempts": 3,
+    "BackoffRate": 2.0
+  }],
+  "Catch": [{ "ErrorEquals": ["States.TaskFailed"], "Next": "ReleaseInventory" }],
+  "Next": "PaymentApproved?"
+},
+"PaymentApproved?": {
+  "Type": "Choice",
+  "Choices": [{
+    "Variable": "$.payment.approved",
+    "BooleanEquals": true,
+    "Next": "ShipOrder"
+  }],
+  "Default": "ReleaseInventory"
 }
 ```
 

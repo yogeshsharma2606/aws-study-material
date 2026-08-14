@@ -103,7 +103,7 @@ flowchart LR
     Primary -- sync replication --> Standby[(Multi-AZ Standby)]
     Primary -- async replication --> ReadReplica[(Read Replica)]
     App --> ReadReplica
-    Primary -- CDC/DMS --> Redshift[(Redshift)]
+    Primary -->|"CDC / DMS"| Redshift[(Redshift)]
     SecretsManager -.rotates creds.-> Proxy
 ```
 

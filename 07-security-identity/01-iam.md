@@ -17,11 +17,30 @@ IAM is the foundation of every access-control decision in AWS: it defines *who* 
 - **Principal**: the "who" — an IAM user, role, or a federated/assumed identity making a request.
 - **IAM Role vs IAM User**: roles are assumed temporarily (via STS, yielding short-lived credentials) and are the recommended way for both AWS services (EC2 instance profiles, ECS task roles, Lambda execution roles) and humans (via SSO) to get access — IAM users with long-lived access keys are increasingly discouraged/legacy.
 - **Policy types**: identity-based policies (attached to a user/role/group), resource-based policies (attached to a resource, e.g. an S3 bucket policy or KMS key policy — these can grant cross-account access directly), permissions boundaries (a ceiling limiting what an identity-based policy can grant, used to constrain what a delegated administrator can create), and Service Control Policies (SCPs, at the AWS Organizations level, an org-wide ceiling).
-- **Policy evaluation logic**: an explicit `Deny` anywhere always wins; without an explicit `Deny`, an action is allowed only if *some* applicable policy has an explicit `Allow` — the default is deny-by-default, and understanding how identity-based, resource-based, and boundary/SCP policies combine (all must permit) is a classic interview deep-dive.
+- **Policy evaluation logic**: an explicit `Deny` in any applicable policy wins. Otherwise AWS looks for an applicable `Allow`, but the exact union/intersection depends on context: same-account identity/resource policies generally contribute a union of allows, while permissions boundaries, session policies, and Organizations SCPs constrain the maximum permissions. Cross-account access normally needs permission on both sides. KMS key policies have additional delegation rules.
 - **Least privilege**: granting only the specific actions/resources/conditions actually needed, rather than broad wildcard permissions (`s3:*` on `*`) — the core principle interviewers probe for.
 - **STS (Security Token Service)**: issues temporary credentials when a role is assumed (`AssumeRole`), the mechanism underlying instance profiles, task roles, IRSA (EKS), and cross-account access.
 - **Trust policy**: a special resource-based policy on a *role* itself, defining who/what is allowed to assume it (e.g. "the ECS service can assume this role," or "Account B can assume this role").
 - **Condition keys**: fine-grained policy conditions (e.g. `aws:SourceIp`, `aws:MultiFactorAuthPresent`, `s3:prefix`) that scope when a policy statement applies.
+
+### Policy-Evaluation Mental Model
+
+```mermaid
+flowchart TD
+    Request[Request context] --> ExplicitDeny{"Applicable explicit Deny?"}
+    ExplicitDeny -->|Yes| Denied[Denied]
+    ExplicitDeny -->|No| Account{"Same account or cross-account?"}
+    Account -->|"same account"| SameAllow["Find applicable identity/resource Allow"]
+    Account -->|"cross-account"| CrossAllow["Caller side + resource side must establish trust"]
+    SameAllow --> Ceilings{"Blocked by SCP, boundary, or session policy?"}
+    CrossAllow --> Ceilings
+    Ceilings -->|Yes| Denied
+    Ceilings -->|No| Allowed[Allowed]
+    SameAllow -->|"no applicable Allow"| Denied
+    CrossAllow -->|"either side missing"| Denied
+```
+
+This is a compact interview model, not a replacement for AWS's full evaluation tables. Always name the principal/account/resource context; KMS key policies and some role-session/resource-policy cases need service-specific treatment.
 
 ## Go Integration (AWS SDK for Go v2)
 
@@ -97,7 +116,7 @@ flowchart LR
 ```
 
 - Every compute service's identity (EC2 instance profile, ECS task role, Lambda execution role, EKS IRSA role) is an IAM role assumed via STS — this is the universal authentication mechanism across the entire compute category.
-- Accessing a resource often requires permission granted on *both* sides: the caller's identity-based policy must allow the action, AND (for resources supporting resource-based policies like S3, KMS, SQS) the resource's own policy must not implicitly deny it — a common source of confusion when only one side is configured.
+- Resource policies matter most for explicit denies, cross-account grants, service principals, and resource-specific conditions. Do not memorize “both policies must explicitly allow” as a universal rule: in many same-account cases an identity-based allow is sufficient when no resource-policy deny or permissions ceiling blocks it. KMS is intentionally stricter because its key policy must allow use directly or delegate authorization to IAM.
 - CloudTrail logs every IAM-authenticated API call, providing the audit trail security/compliance teams rely on.
 
 ## Interview Q&A
@@ -106,7 +125,7 @@ flowchart LR
 A: An IAM user has long-lived credentials (password and/or access keys) that must be manually rotated and can be leaked/exfiltrated with long-lasting impact. An IAM role has no permanent credentials — it's assumed (via STS `AssumeRole`) to receive short-lived, automatically-expiring temporary credentials. For application workloads (EC2, ECS, Lambda, EKS), roles are strongly preferred because the credential lifecycle is fully managed by AWS (automatic rotation, no secrets to store/leak), directly eliminating an entire class of credential-leakage risk.
 
 **Q: A team's Lambda function has an identity-based policy allowing `s3:GetObject` on a bucket, but the call still fails with access denied. What else could be blocking it?**
-A: The S3 bucket likely has a **bucket policy** (a resource-based policy) that doesn't explicitly allow that role, or explicitly denies it (e.g. a policy requiring a specific VPC endpoint or enforcing encryption-in-transit that the request doesn't satisfy) — access requires both the identity-based policy AND the resource-based policy (when present) to permit the action; an explicit `Deny` in either one wins regardless of what the other allows. Also check for a permissions boundary on the role, or an AWS Organizations Service Control Policy (SCP) at the account/OU level, either of which could impose an additional ceiling below what the identity policy grants.
+A: First inspect the encoded authorization failure/CloudTrail event and confirm the object ARN is covered (bucket ARN vs `bucket/*` is a common mistake). Then check for an explicit deny in the bucket policy, VPC endpoint policy, permissions boundary, session policy, or Organizations SCP; also check object ownership and the KMS key policy if the object uses SSE-KMS. A same-account bucket policy does not need to duplicate every identity-based allow, but any applicable explicit deny wins. For cross-account access, ensure the caller side and bucket/KMS resource side both establish the grant.
 
 **Q: How would you design least-privilege IAM roles for a set of microservices running on ECS, sharing one cluster?**
 A: Give each service its own dedicated task role (not one shared role across all services) scoped to exactly the actions and resources that specific service needs — e.g. the orders service's role can only read/write the orders DynamoDB table, not every table in the account. Avoid wildcard resource ARNs (`*`) where a specific ARN or ARN pattern (e.g. a specific bucket prefix) can be used instead, and periodically review/tighten permissions using IAM Access Analyzer's "unused access" findings.

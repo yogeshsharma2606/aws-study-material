@@ -108,7 +108,7 @@ func authorizerHandler(ctx context.Context, event events.APIGatewayV2CustomAutho
 flowchart LR
     Client --> APIGW[API Gateway]
     APIGW -- Lambda proxy integration --> Lambda
-    APIGW -- Cognito/JWT authorizer --> Cognito[Cognito User Pool]
+    APIGW -->|"Cognito / JWT authorizer"| Cognito[Cognito User Pool]
     APIGW -- VPC Link --> ALB[Internal ALB] --> ECS[ECS Service]
     Lambda --> DDB[(DynamoDB)]
     CF[CloudFront] --> APIGW

@@ -14,13 +14,14 @@ SQS is a fully managed, durable message queue: producers send messages, consumer
 
 ## Key Concepts
 
-- **Standard vs FIFO queues**: Standard offers at-least-once delivery, best-effort ordering, and virtually unlimited throughput; FIFO guarantees exactly-once processing and strict ordering (within a message group) at lower throughput (up to 3,000 msg/sec with batching) — choosing wrong is a classic interview trap ("why did my messages get processed out of order/duplicated?").
+- **Standard vs FIFO queues**: Standard offers at-least-once delivery, best-effort ordering, and very high throughput. FIFO provides ordered delivery within a message group plus a 5-minute deduplication window. Default FIFO throughput is lower (commonly 300 API calls/s or 3,000 messages/s with batches per partition), while high-throughput FIFO has much larger region-dependent quotas. These are service quotas, not timeless architecture constants—verify the target Region. FIFO deduplication still does not make downstream side effects exactly-once.
 - **Visibility timeout**: when a consumer receives a message, it becomes invisible to other consumers for a configured duration; if the consumer doesn't delete it (acknowledge) within that window, it becomes visible again for redelivery — this is how SQS handles consumer crashes without message loss, and a too-short timeout relative to actual processing time causes duplicate processing.
 - **Dead Letter Queue (DLQ) + redrive policy**: after `maxReceiveCount` failed processing attempts, a message is automatically moved to a DLQ instead of retrying forever, preventing one poison message from blocking/exhausting a queue.
 - **Long polling vs short polling**: long polling (`WaitTimeSeconds` > 0) holds the connection open until a message arrives or the timeout elapses, reducing empty-response API calls and cost compared to short polling.
 - **Message group ID / deduplication ID (FIFO only)**: message group ID controls ordering scope (messages in the same group are strictly ordered; different groups can be processed in parallel); deduplication ID (or content-based dedup) prevents duplicate message ingestion within a 5-minute window.
 - **At-least-once delivery**: even Standard queues can occasionally deliver a message more than once — consumers must be idempotent, a critical and frequently tested interview concept.
 - **Batching**: `SendMessageBatch`/`ReceiveMessage` with multiple messages per API call reduces cost and improves throughput.
+- **Lambda partial batch response**: with `ReportBatchItemFailures`, an SQS-triggered Lambda returns only failed message identifiers so successful records in the same batch are not retried. Without it, one record failure can cause the whole batch to reappear.
 
 ## Go Integration (AWS SDK for Go v2)
 
@@ -98,6 +99,7 @@ func processMessage(ctx context.Context, msg types.Message) error {
 - **DLQ + alerting for poison messages**: route repeatedly-failing messages to a DLQ, with a CloudWatch alarm on DLQ depth so failures are surfaced rather than silently retried forever.
 - **Idempotency keys for at-least-once delivery**: use a deterministic ID (order ID, message ID) with a conditional write to make reprocessing safe, rather than assuming exactly-once semantics.
 - **FIFO for ordered, per-entity processing**: use a message group ID equal to the entity ID (e.g. `orderID`) when strict per-order sequencing matters, while still getting parallelism across different orders/groups.
+- **Partial batch failure for Lambda consumers**: enable `ReportBatchItemFailures`, process every record independently, and return failed item identifiers; still keep processing idempotent because a crash can occur after a side effect but before the response.
 
 ## Pros & Cons
 
@@ -133,8 +135,8 @@ flowchart LR
 **Q: Why must SQS consumers be idempotent, and what pattern do you use to achieve that?**
 A: SQS Standard queues guarantee at-least-once delivery — under certain conditions (network issues, a consumer crashing after processing but before deleting the message, or simply due to the distributed nature of the service) a message can be delivered and processed more than once. Consumers should use a deterministic idempotency key (e.g. the business entity ID or a message-derived hash) with a conditional write (e.g. DynamoDB `ConditionExpression`, or a unique constraint in a relational database) so reprocessing the same message is a safe no-op rather than double-charging a customer or double-sending a notification.
 
-**Q: What's the difference between Standard and FIFO SQS queues, and when would you choose FIFO despite its lower throughput?**
-A: Standard queues offer best-effort ordering (messages can arrive out of order) and at-least-once delivery (possible duplicates) at very high throughput. FIFO queues guarantee strict ordering within a message group and exactly-once processing (deduplicated within a 5-minute window), at a lower throughput ceiling. Choose FIFO when the business logic genuinely breaks if messages are processed out of order or duplicated (e.g. sequential state transitions on the same entity, financial transaction ordering) — otherwise Standard's higher throughput and simplicity is usually preferable, with idempotency handling the duplicate-delivery risk instead.
+**Q: What's the difference between Standard and FIFO SQS queues, and when would you choose FIFO?**
+A: Standard offers best-effort ordering and at-least-once delivery at very high throughput. FIFO preserves order within each message group and suppresses duplicate sends within a five-minute deduplication interval. It can also scale through multiple message groups and high-throughput FIFO mode, so quote current regional quotas instead of memorizing one global ceiling. Choose FIFO when per-entity ordering is a real business invariant. Keep consumers idempotent: queue-level deduplication cannot guarantee a payment, email, or database side effect occurs exactly once.
 
 **Q: A message is being processed for 5 minutes but the queue's visibility timeout is set to 30 seconds — what happens, and how do you fix it?**
 A: After 30 seconds, the message becomes visible again to other consumers even though the original consumer is still processing it, causing duplicate/concurrent processing of the same message. Fix by setting the visibility timeout comfortably longer than the expected (worst-case) processing time, or by extending it dynamically mid-processing via `ChangeMessageVisibility` for variable-duration work, so a still-processing message isn't prematurely redelivered.
@@ -144,3 +146,6 @@ A: Configure a redrive policy with a `maxReceiveCount` (e.g. 3) pointing to a De
 
 **Q: How would you achieve fan-out — the same event processed independently by three different Go microservices?**
 A: SQS alone doesn't support fan-out (one message is consumed by one logical consumer group); publish the event to an SNS topic instead, and subscribe three separate SQS queues (one per microservice) to that topic. SNS delivers a copy of each published message to every subscribed queue, and each service consumes and processes independently at its own pace without affecting the others.
+
+**Q: One record fails in a ten-message SQS batch delivered to Lambda. How do you avoid retrying the nine successful records?**
+A: Enable the event source mapping's `ReportBatchItemFailures` response type and return an `SQSBatchResponse` containing only the failed message IDs. Continue processing independent records rather than returning immediately after the first error. For FIFO queues, stop after the first failure in a message group and return failed/unprocessed records so ordering is preserved. Partial batch response reduces duplicate work but does not remove the need for idempotency.

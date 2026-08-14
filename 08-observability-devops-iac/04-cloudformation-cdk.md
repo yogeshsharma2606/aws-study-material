@@ -95,7 +95,7 @@ out, err := cfnClient.DescribeStacks(ctx, &cloudformation.DescribeStacksInput{
 ```mermaid
 flowchart LR
     CDKCode["Go CDK code"] -- cdk synth --> Template[CloudFormation Template]
-    Template -- cdk deploy / cfn deploy --> Stack[CloudFormation Stack]
+    Template -->|"cdk deploy / cfn deploy"| Stack[CloudFormation Stack]
     Stack --> ECS[ECS Service]
     Stack --> RDS[(RDS)]
     Stack --> IAMRoles[IAM Roles]

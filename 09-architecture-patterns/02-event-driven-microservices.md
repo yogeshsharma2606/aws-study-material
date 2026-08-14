@@ -8,17 +8,17 @@ Independent Go microservices communicate exclusively through events rather than 
 
 ```mermaid
 flowchart TD
-    OrdersService["Orders Service - Go"] -- OrderPlaced --> Bus[EventBridge Bus]
-    Bus -- rule --> InventorySQS[(SQS - Inventory)]
-    Bus -- rule --> BillingSQS[(SQS - Billing)]
-    Bus -- rule: high value --> FraudLambda[Lambda - Fraud Review]
+    OrdersService["Orders Service - Go"] -->|OrderPlaced| Bus[EventBridge Bus]
+    Bus -->|rule| InventorySQS[(SQS - Inventory)]
+    Bus -->|rule| BillingSQS[(SQS - Billing)]
+    Bus -->|"rule: high value"| FraudLambda[Lambda - Fraud Review]
     InventorySQS --> InventoryService["Inventory Service - Go"]
     BillingSQS --> BillingService["Billing Service - Go"]
-    InventoryService -- InventoryReserved --> Bus
-    BillingService -- PaymentCharged --> Bus
-    Bus -- rule --> NotificationSNS[SNS] --> Email/SMS
+    InventoryService -->|InventoryReserved| Bus
+    BillingService -->|PaymentCharged| Bus
+    Bus -->|rule| NotificationSNS[SNS] --> Notifications["Email / SMS"]
     KinesisStream[Kinesis Stream] --> Analytics
-    Bus -.also feeds.-> KinesisStream
+    Bus -. "also feeds" .-> KinesisStream
 ```
 
 ## Why This Combination

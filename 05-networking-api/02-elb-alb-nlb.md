@@ -104,8 +104,8 @@ _, err := elbv2Client.RegisterTargets(ctx, &elasticloadbalancingv2.RegisterTarge
 flowchart LR
     R53[Route 53] --> ALB
     CF[CloudFront] --> ALB
-    ALB -- path/host rules --> TG1[Target Group: Orders Service]
-    ALB -- path/host rules --> TG2[Target Group: Users Service]
+    ALB -->|"path / host rules"| TG1["Target Group: Orders Service"]
+    ALB -->|"path / host rules"| TG2["Target Group: Users Service"]
     TG1 --> ECS1[ECS Tasks]
     TG2 --> ECS2[ECS Tasks]
     NLB --> TG3[Target Group: gRPC Service]

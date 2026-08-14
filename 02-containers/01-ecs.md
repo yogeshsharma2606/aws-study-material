@@ -73,7 +73,7 @@ _, err := client.RunTask(ctx, &ecs.RunTaskInput{
 ## Implementation Patterns
 
 - **Rolling deployment with min/max healthy percent**: ECS replaces tasks gradually (e.g. min 100%/max 200% spins up new tasks before killing old ones) — zero downtime as long as health checks are correctly configured.
-- **Sidecar containers in one task**: e.g. an Envoy proxy (App Mesh) or a log-shipping agent alongside the main Go container, sharing localhost networking.
+- **Sidecar containers in one task**: e.g. the ECS Service Connect managed proxy, an OpenTelemetry collector, or a log-shipping agent alongside the main Go container.
 - **One-off task pattern for migrations/batch jobs**: `RunTask` from CI instead of standing up a persistent service for infrequent work.
 - **Blue/green via CodeDeploy**: ECS integrates with CodeDeploy for traffic-shifting blue/green deployments with automatic rollback on CloudWatch alarm breach.
 
@@ -99,12 +99,12 @@ flowchart LR
     ECSService -- task role --> S3[(S3)]
     ECSService --> CWLogs[CloudWatch Logs]
     CloudMap[Cloud Map service discovery] --- ECSService
-    AppMesh[App Mesh sidecar] --- ECSService
+    ServiceConnect[ECS Service Connect] --- ECSService
 ```
 
 - ALB target groups route HTTP traffic to tasks; ECS registers/deregisters task IPs automatically as it scales.
 - Each task assumes a **task role** (least-privilege IAM) for its own AWS API calls, separate from the **execution role** used just to pull the image/write logs — mixing these up is a classic misconfiguration.
-- Service-to-service calls (in a microservices setup) use AWS Cloud Map for DNS-based service discovery, optionally with an App Mesh sidecar for retries/circuit-breaking/mTLS.
+- For ECS-native service-to-service calls, prefer **ECS Service Connect** for managed discovery, traffic health, retries, and metrics. Use **VPC Lattice** when the service-network boundary spans VPCs/accounts. App Mesh reaches end of support on September 30, 2026.
 
 ## Interview Q&A
 
@@ -112,13 +112,13 @@ flowchart LR
 A: The execution role is used by the ECS agent itself — to pull the container image from ECR and push logs to CloudWatch — before your application code even starts. The task role is assumed by your running application to call other AWS services (S3, DynamoDB, etc.). Granting application permissions to the execution role instead of the task role is a common security misconfiguration that over-privileges the ECS agent.
 
 **Q: How do you achieve zero-downtime deployments on ECS?**
-A: Configure the service's deployment configuration (minimumHealthyPercent > 100, maximumPercent allowing extra capacity), ensure ALB health checks accurately reflect readiness (not just process-up), and let ECS's rolling deployment spin up new tasks, wait for them to pass health checks, register them with the target group, then drain and terminate old tasks. For safer releases, use CodeDeploy blue/green with automatic rollback on CloudWatch alarms.
+A: Configure enough temporary capacity (a common rolling setting is `minimumHealthyPercent=100`, `maximumPercent=200`; the valid maximum for `minimumHealthyPercent` is 100), ensure ALB health checks reflect readiness rather than merely process liveness, and let ECS start and register healthy replacement tasks before draining old ones. Also configure a deployment circuit breaker or CloudWatch-alarm rollback. For stronger isolation and explicit traffic shifting, use ECS blue/green deployments. The exact percentages must fit the service's desired count and available cluster/Fargate capacity.
 
 **Q: ECS with EC2 launch type vs Fargate — how do you decide?**
 A: EC2 launch type is cheaper at high, steady utilization (especially with Spot/Reserved) and gives more control (custom AMIs, instance types, bin-packing multiple tasks per instance for density). Fargate removes all instance management (patching, capacity planning) at a cost premium per vCPU/memory-hour, and is preferable for variable workloads, smaller teams, or when the ops overhead of managing a cluster isn't worth the savings.
 
 **Q: How would you let two ECS services (in Go) discover and call each other?**
-A: Use AWS Cloud Map for DNS-based service discovery — each service registers itself under a namespace (e.g. `orders.internal`), and other services resolve that DNS name to the current healthy task IPs. For more advanced traffic management (retries, timeouts, mTLS, circuit breaking) between services, add an App Mesh sidecar (Envoy) to each task.
+A: For a greenfield ECS design, start with ECS Service Connect: configure both services in a namespace, assign the target a client alias such as `orders:8080`, and let ECS manage discovery plus the proxy configuration and traffic metrics. Plain Cloud Map discovery remains appropriate when direct DNS discovery is sufficient. Use VPC Lattice when clients/services span VPCs or accounts. I would not propose App Mesh for new work because AWS ends its support on September 30, 2026.
 
 **Q: A task keeps failing health checks and cycling — how do you debug it in ECS?**
 A: Check the service's "stopped tasks" reason codes (often `OutOfMemoryError`, `CannotPullContainerError`, or a non-zero exit code), inspect CloudWatch Logs for the container's stdout/stderr, verify the health check command/path actually matches what the app exposes and that the grace period is long enough for the app to start, and confirm the task/execution role has the permissions the app needs (missing IAM permissions is a very common silent-crash cause).

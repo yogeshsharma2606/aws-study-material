@@ -107,10 +107,10 @@ _, err = client.SendTaskSuccess(ctx, &sfn.SendTaskSuccessInput{
 flowchart LR
     EventBridge --> StepFunctions[Step Functions State Machine]
     APIGW[API Gateway] --> StepFunctions
-    StepFunctions --> Lambda1[Lambda: Reserve Inventory]
-    StepFunctions --> Lambda2[Lambda: Charge Payment]
-    StepFunctions -- Catch: compensate --> Lambda3[Lambda: Refund/Release]
-    StepFunctions --> SNS[SNS: Order Confirmed]
+    StepFunctions --> Lambda1["Lambda: Reserve Inventory"]
+    StepFunctions --> Lambda2["Lambda: Charge Payment"]
+    StepFunctions -->|"Catch: compensate"| Lambda3["Lambda: Refund / Release"]
+    StepFunctions --> SNS["SNS: Order Confirmed"]
     StepFunctions --> Batch[AWS Batch job]
     StepFunctions --> DDB[(DynamoDB - direct integration)]
 ```

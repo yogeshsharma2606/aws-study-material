@@ -18,7 +18,7 @@ A rapid review pass — short question, short answer, organized by category. Use
 - **Task role vs execution role (ECS)?** Execution role = ECS agent pulls image/writes logs; task role = your app's own AWS permissions.
 - **How do EKS pods get AWS permissions?** IRSA — ServiceAccount annotated with an IAM role ARN, exchanged via OIDC/STS.
 - **Why does every Fargate task get its own ENI?** `awsvpc` networking mode gives per-task network isolation, same security-group model as an EC2 instance.
-- **What problem does App Mesh solve that ALB doesn't?** East-west (service-to-service) traffic control — retries, circuit breaking, mTLS — versus ALB's north-south role.
+- **Service Connect vs VPC Lattice?** Service Connect is the simpler ECS-native choice for discovery/connectivity/metrics; VPC Lattice is a broader service network across VPCs/accounts and mixed compute. App Mesh is migration-only because support ends September 30, 2026.
 
 ## [Storage](../03-storage/README.md)
 

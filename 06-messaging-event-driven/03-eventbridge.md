@@ -108,8 +108,8 @@ func handler(ctx context.Context, event EventBridgeEvent) error {
 flowchart LR
     App["Go App"] --> EB[EventBridge Bus]
     AWSService[AWS Service events - S3, ECS, CodePipeline] --> EB
-    EB -- rule: high value orders --> FraudLambda[Lambda]
-    EB -- rule: all orders --> SQS[(SQS - analytics)]
+    EB -->|"rule: high value orders"| FraudLambda[Lambda]
+    EB -->|"rule: all orders"| SQS[(SQS - analytics)]
     EB -- scheduled rule --> StepFunctions
     EB -.archive.-> Archive[(Event Archive)]
     Archive -.replay.-> EB

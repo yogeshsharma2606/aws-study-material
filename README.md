@@ -37,8 +37,9 @@ A ~3-week pace assuming ~1-1.5 hrs/day. Compress as needed — the order matters
 | 2 | 3-5 | [Architecture Patterns](09-architecture-patterns/) — this is where isolated services click into systems |
 | 2 | 6-7 | Re-read weak categories; start [Interview Prep](10-interview-prep/) quick-fire Q&A |
 | 3 | 1-3 | [System design scenarios](10-interview-prep/02-system-design-scenarios.md) — practice out loud |
-| 3 | 4-5 | [Principal-engineer trade-offs](10-interview-prep/03-principal-engineer-tradeoffs.md) |
-| 3 | 6-7 | [Final checklist](10-interview-prep/04-final-checklist.md), mock interview, rest |
+| 3 | 4 | [Principal-engineer trade-offs](10-interview-prep/03-principal-engineer-tradeoffs.md) |
+| 3 | 5 | [Troubleshooting drills](10-interview-prep/05-troubleshooting-drills.md) + [behavioral/leadership stories](10-interview-prep/06-behavioral-leadership.md) |
+| 3 | 6-7 | [Final checklist](10-interview-prep/04-final-checklist.md), two timed mocks, rest |
 
 **Rule of thumb for the interview itself:** for any service, be ready to answer "why this and not X", "what breaks at 10x scale", and "what does this cost". That's the senior/principal bar — knowing the API is table stakes.
 
@@ -56,7 +57,7 @@ A ~3-week pace assuming ~1-1.5 hrs/day. Compress as needed — the order matters
 - [EKS](02-containers/02-eks.md)
 - [Fargate](02-containers/03-fargate.md)
 - [ECR](02-containers/04-ecr.md)
-- [App Mesh](02-containers/05-app-mesh.md)
+- [ECS Service Connect / VPC Lattice (and App Mesh migration)](02-containers/05-app-mesh.md)
 
 ### 03 — [Storage](03-storage/README.md)
 - [S3](03-storage/01-s3.md)
@@ -113,6 +114,8 @@ A ~3-week pace assuming ~1-1.5 hrs/day. Compress as needed — the order matters
 - [System design scenarios](10-interview-prep/02-system-design-scenarios.md)
 - [Principal-engineer trade-offs](10-interview-prep/03-principal-engineer-tradeoffs.md)
 - [Final checklist](10-interview-prep/04-final-checklist.md)
+- [Troubleshooting drills](10-interview-prep/05-troubleshooting-drills.md)
+- [Behavioral and leadership interview bank](10-interview-prep/06-behavioral-leadership.md)
 
 ## Conventions Used Throughout
 
@@ -120,3 +123,4 @@ A ~3-week pace assuming ~1-1.5 hrs/day. Compress as needed — the order matters
 - Diagrams are Mermaid, renderable directly on GitHub.
 - "Pros & Cons" sections are written for someone who has to defend an architecture decision in an interview, not marketing copy.
 - Code snippets are intentionally minimal (happy-path, no full error handling) to keep focus on the AWS integration shape — add retries/logging/context timeouts in real code.
+- Time-sensitive service guidance should include a **verified date** and an official AWS source. Treat remembered quotas as defaults, not timeless constants.

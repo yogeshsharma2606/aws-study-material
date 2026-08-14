@@ -17,7 +17,7 @@ KMS manages cryptographic keys used to encrypt/decrypt data across AWS — S3 ob
 - **Customer Managed Keys (CMK) vs AWS Managed Keys vs AWS Owned Keys**: CMKs are ones you create and control the policy/rotation/deletion of; AWS Managed Keys (e.g. `aws/s3`) are created automatically per-service with less control (no custom policy); AWS Owned Keys aren't visible/manageable by you at all (used internally by some AWS services). Choosing CMK gives you an audit trail and revocation control the other two don't.
 - **Envelope encryption**: KMS doesn't directly encrypt large payloads efficiently — instead, you ask KMS to generate a **data key** (`GenerateDataKey`), use the plaintext data key to encrypt your actual data locally (fast, symmetric AES-256), then store the *encrypted* copy of the data key alongside the encrypted data, discarding the plaintext key. To decrypt later, you call KMS to decrypt the small encrypted data key, then use the resulting plaintext key locally to decrypt the data — this is exactly how S3 SSE-KMS and EBS encryption work under the hood.
 - **Key policy**: the resource-based policy attached to a KMS key controlling who can use/manage it — this is the primary access control mechanism for KMS keys (IAM policies alone aren't sufficient unless the key policy delegates to IAM, which is the common `default` key policy behavior).
-- **Automatic key rotation**: KMS can automatically rotate the underlying key material yearly for symmetric CMKs while keeping the same key ID/ARN — old data remains decryptable because KMS retains all previous key material versions internally.
+- **Automatic key rotation**: KMS can automatically rotate eligible symmetric customer-managed keys on a configurable schedule while keeping the same key ID/ARN. Old data remains decryptable because KMS retains previous key material versions internally.
 - **Grants**: a way to delegate temporary, fine-grained permission to use a key without modifying the key policy itself — useful for granting another service/account short-lived access.
 - **Multi-Region keys**: replicate a KMS key across regions (with the same key material) for multi-region applications needing to decrypt the same data in multiple regions without a cross-region API call.
 
@@ -32,6 +32,9 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/rand"
+	"fmt"
+	"io"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -55,9 +58,19 @@ func encryptField(ctx context.Context, keyID string, plaintext []byte) (cipherte
 	}
 
 	// use the plaintext data key locally for fast AES-GCM encryption
-	block, _ := aes.NewCipher(dataKeyOut.Plaintext)
-	gcm, _ := cipher.NewGCM(block)
+	defer clear(dataKeyOut.Plaintext)
+	block, err := aes.NewCipher(dataKeyOut.Plaintext)
+	if err != nil {
+		return nil, nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, nil, err
+	}
 	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return nil, nil, err
+	}
 	ciphertext = gcm.Seal(nonce, nonce, plaintext, nil)
 
 	// discard the plaintext key; store only the encrypted version alongside the ciphertext
@@ -69,9 +82,19 @@ func decryptField(ctx context.Context, client *kms.Client, ciphertext, encrypted
 	if err != nil {
 		return nil, err
 	}
-	block, _ := aes.NewCipher(out.Plaintext)
-	gcm, _ := cipher.NewGCM(block)
+	defer clear(out.Plaintext)
+	block, err := aes.NewCipher(out.Plaintext)
+	if err != nil {
+		return nil, err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
 	nonceSize := gcm.NonceSize()
+	if len(ciphertext) < nonceSize {
+		return nil, fmt.Errorf("ciphertext too short")
+	}
 	nonce, ct := ciphertext[:nonceSize], ciphertext[nonceSize:]
 	return gcm.Open(nil, nonce, ct, nil)
 }
@@ -84,7 +107,7 @@ For AWS-native storage services, KMS integration is often just a configuration f
 - **Envelope encryption for large/sensitive payloads**: use `GenerateDataKey` once per object, encrypt locally with the fast symmetric key, store only the encrypted data key — never send large payloads directly to KMS's `Encrypt` API (it has a 4KB plaintext size limit and is meant for small values like other keys, not bulk data).
 - **Per-tenant or per-data-classification CMKs**: use separate KMS keys for different customers or data sensitivity tiers, so key policies/access can be scoped and revoked independently (e.g. instantly cutting off a terminated customer's data access by disabling their specific key).
 - **Grants for short-lived cross-service access**: issue a time-bounded grant rather than permanently modifying a key policy when another service/account needs temporary decrypt access.
-- **Key rotation with backward compatibility**: rely on KMS's automatic annual rotation for CMKs, which transparently keeps old key material available for decrypting previously-encrypted data without any application-level re-encryption effort.
+- **Key rotation with backward compatibility**: use automatic rotation for eligible customer-managed keys; KMS transparently keeps old key material available for decrypting previously-encrypted data without application-level re-encryption.
 
 ## Pros & Cons
 
@@ -95,14 +118,14 @@ For AWS-native storage services, KMS integration is often just a configuration f
 
 **Cons**
 - API call costs and rate limits matter at very high throughput — encrypting/decrypting on every request for a high-QPS service can hit KMS request quotas or add meaningful latency/cost without caching data keys appropriately (e.g. reusing a data key for a batch of records rather than generating one per record, where the security model allows it).
-- Key policy misconfiguration is a common source of confusing access-denied errors, since KMS access requires both an IAM permission AND the key policy to permit the action (similar dual-check model to S3 bucket policies).
+- Key policy misconfiguration is a common source of access-denied errors. A KMS key policy must allow the principal directly or delegate authorization to IAM; grants, SCPs, permissions boundaries, and explicit denies may further constrain access. This is stricter than memorizing a generic “identity plus resource policy” rule for every AWS service.
 - Deleting a KMS key is intentionally slow (mandatory 7-30 day waiting period) specifically to prevent accidental/malicious permanent data loss — but this means key deletion isn't immediate if genuinely needed for a compliance/security reason.
 
 ## How It Wires With Other Services
 
 ```mermaid
 flowchart LR
-    App["Go App"] -- GenerateDataKey/Decrypt --> KMS[KMS Key]
+    App["Go App"] -->|"GenerateDataKey / Decrypt"| KMS[KMS Key]
     KMS -.encrypts.-> S3[(S3 - SSE-KMS)]
     KMS -.encrypts.-> EBS[(EBS Volume)]
     KMS -.encrypts.-> RDS[(RDS Storage)]

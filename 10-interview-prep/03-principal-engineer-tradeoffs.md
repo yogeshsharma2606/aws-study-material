@@ -12,7 +12,22 @@ Key dimensions to raise:
 - Lambda's per-invocation pricing and instant scale-to-zero fits the spiky pattern well, avoiding paying for idle capacity — but cold starts and the 15-minute/payload limits matter if any endpoint has heavier requirements.
 - ECS/Fargate with aggressive auto-scaling can work but reacts more slowly to sudden spikes than Lambda's near-instant concurrency scaling — there's a real window where under-provisioned capacity causes request queuing/latency before ASG/service auto-scaling catches up.
 - The "steady-state cost crossover" — at high enough *sustained* average utilization, even spiky-at-times traffic might be cheaper on a right-sized, autoscaled Fargate/EC2 fleet than paying Lambda's per-ms rate for the cumulative volume; this requires actually modeling expected request volume, not guessing.
-- Operational complexity: Lambda has less to operate day-to-day (no cluster/scaling config) but different debugging/observability patterns (X-Ray, cold start monitoring) than a familiar container fleet.
+- Operational complexity: Lambda has less to operate day-to-day (no cluster/scaling config) but different debugging/observability patterns (OpenTelemetry/X-Ray traces, cold-start and concurrency monitoring) than a familiar container fleet.
+
+```mermaid
+flowchart TD
+    Start[Compute choice] --> Duration{"Over 15 minutes or custom runtime/networking?"}
+    Duration -->|Yes| Containers[ECS/Fargate or EC2]
+    Duration -->|No| Traffic{"Spiky and event-driven?"}
+    Traffic -->|Yes| Lambda[Lambda]
+    Traffic -->|No| Utilization{"High sustained utilization?"}
+    Utilization -->|Yes| Fleet[ECS on EC2/Fargate cost model]
+    Utilization -->|No| Compare["Model Lambda vs Fargate and team operating cost"]
+    Lambda --> Guardrail["Set concurrency and downstream guardrails"]
+    Containers --> Guardrail
+    Fleet --> Guardrail
+    Compare --> Guardrail
+```
 
 ## Consistency Models
 
@@ -34,6 +49,19 @@ Key dimensions to raise:
 - Route 53 latency-based routing + health-check failover handles the DNS-level routing, but actual failover speed is bounded by TTL and doesn't help with in-flight requests/connections during a region failure — set expectations honestly about RTO/RPO, don't oversell "seamless" failover.
 - Real cost: not just 2x infrastructure spend — cross-region data transfer costs, the engineering cost of testing failover regularly (untested DR is not DR), and the architectural discipline required to keep both regions' deployed code/schema in sync during rollout of changes.
 - The honest principal-level answer often includes: "do we actually need active-active, or would active-passive (cheaper, simpler, slower failover) satisfy the actual business requirement?" — pushing back on scope is itself a signal of seniority.
+
+```mermaid
+flowchart LR
+    Users --> DNS["Route 53 / Global Accelerator"]
+    DNS --> RegionA["Region A"]
+    DNS --> RegionB["Region B"]
+    RegionA --> DataA[(Primary or local replica)]
+    RegionB --> DataB[(Standby or writable replica)]
+    DataA <-->|"replication lag + conflict semantics"| DataB
+    Health[External health checks] --> DNS
+    GameDay["Failover game day"] -. validates .-> DNS
+    GameDay -. measures .-> RTO["User-observed RTO/RPO"]
+```
 
 ## Vendor Lock-In vs Managed Service Leverage
 

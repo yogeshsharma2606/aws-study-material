@@ -44,7 +44,7 @@ flowchart LR
     Cache -- cache miss --> RDS[(RDS/Aurora)]
     App --> DDB[(DynamoDB)]
     DDB -- Streams --> Lambda
-    RDS -- CDC/ETL --> Redshift[(Redshift)]
+    RDS -->|"CDC / ETL"| Redshift[(Redshift)]
     S3[(S3 data lake)] --> Redshift
 ```
 

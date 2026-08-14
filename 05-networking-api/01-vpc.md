@@ -52,12 +52,12 @@ func createPrivateSubnet(ctx context.Context, vpcID, az, cidr string) (*ec2.Crea
 }
 ```
 
-A more common real-world Go+VPC integration: a Go application running inside a VPC connecting to a VPC Endpoint-backed S3 bucket — application code is unchanged, but DNS resolution transparently routes through the endpoint instead of the public internet:
+A more common real-world Go+VPC integration is a Go application reaching S3 through a Gateway VPC Endpoint. Application code is unchanged; the subnet route table sends traffic for the AWS-managed S3 prefix list to the endpoint. This is different from an Interface Endpoint, which places ENIs in subnets and commonly uses Private DNS:
 
 ```go
-// No code change needed — the AWS SDK resolves the standard S3 endpoint,
-// and if a Gateway VPC Endpoint for S3 exists on the route table,
-// traffic is automatically routed through it instead of the NAT Gateway/IGW.
+// No code change needed. The SDK uses the standard regional S3 endpoint;
+// the route table's S3 prefix-list route sends matching traffic through
+// the Gateway VPC Endpoint instead of the NAT Gateway/IGW.
 s3Client := s3.NewFromConfig(cfg)
 ```
 

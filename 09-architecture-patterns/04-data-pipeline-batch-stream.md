@@ -10,7 +10,7 @@ Two complementary shapes for moving data from operational systems into an analyt
 flowchart TD
     subgraph Batch [Batch Pipeline]
         RDS1[(RDS)] -- nightly export --> S3Raw[(S3 - raw zone)]
-        S3Raw -- Glue/Batch job --> S3Curated[(S3 - curated zone)]
+        S3Raw -->|"Glue / Batch job"| S3Curated[(S3 - curated zone)]
         S3Curated --> Athena
         S3Curated --> Redshift[(Redshift)]
     end
