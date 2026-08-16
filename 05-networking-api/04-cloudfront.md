@@ -93,13 +93,13 @@ func signedURL(rawURL string, privateKey *rsa.PrivateKey, keyID string) (string,
 
 ```mermaid
 flowchart LR
-    User --> CF[CloudFront]
-    CF -- OAC --> S3[(S3 - private bucket)]
-    CF --> ALB
+    User[User] --> CF[CloudFront]
+    Route53[Route 53] --> CF
+    CF --> S3[Private S3 Bucket]
+    CF --> ALB[Application Load Balancer]
     CF --> APIGW[API Gateway]
-    CF --> WAF
-    CF --> LambdaEdge[Lambda@Edge / CloudFront Functions]
-    Route53 --> CF
+    WAF[AWS WAF] --> CF
+    CF --> Edge[Lambda Edge]
 ```
 
 - Sits at the very top of the request path, typically resolved to via a Route 53 alias record on a custom domain.
